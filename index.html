@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lantern Ohm</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Lantern Ohm</h1>
+    <p>Interactive Ohm's law laboratory. Adjust voltage and resistance. Compare theory with the circuit.</p>
+  </header>
+
+  <main>
+    <section class="lab">
+      <svg class="circuit" id="circuit" viewBox="0 0 480 280" xmlns="http://www.w3.org/2000/svg">
+        <!-- Battery -->
+        <g id="battery">
+          <rect x="40" y="110" width="50" height="60" fill="#2a2622" stroke="#6b5344" stroke-width="2" rx="4"/>
+          <line x1="55" y1="125" x2="75" y2="125" stroke="#e8a54b" stroke-width="3"/>
+          <line x1="65" y1="115" x2="65" y2="135" stroke="#e8a54b" stroke-width="3"/>
+          <text x="65" y="185" text-anchor="middle" fill="#a89880" font-size="12">Battery</text>
+          <text id="vLabel" x="65" y="100" text-anchor="middle" fill="#e8a54b" font-size="14" font-weight="600">6 V</text>
+        </g>
+
+        <!-- Wires and components will be drawn by JS -->
+        <g id="wires"></g>
+        <g id="components"></g>
+        <g id="meters"></g>
+      </svg>
+
+      <div class="readings">
+        <div class="reading">
+          <div class="label">Voltage</div>
+          <div class="value" id="vOut">6.0</div>
+          <div class="unit">volts</div>
+        </div>
+        <div class="reading">
+          <div class="label">Current</div>
+          <div class="value" id="iOut">0.06</div>
+          <div class="unit">amperes</div>
+        </div>
+        <div class="reading">
+          <div class="label">Power</div>
+          <div class="value" id="pOut">0.36</div>
+          <div class="unit">watts</div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="controls">
+      <h2>Controls</h2>
+
+      <div class="modes" id="modes">
+        <button data-mode="single" class="active">Single</button>
+        <button data-mode="series">Series</button>
+        <button data-mode="parallel">Parallel</button>
+      </div>
+
+      <div class="control-group">
+        <label>Voltage <span class="val" id="vVal">6 V</span></label>
+        <input type="range" id="voltage" min="1" max="12" step="0.1" value="6">
+      </div>
+
+      <div class="control-group" id="r1Group">
+        <label>Resistance R1 <span class="val" id="r1Val">100 Ω</span></label>
+        <input type="range" id="r1" min="1" max="100" step="1" value="100">
+      </div>
+
+      <div class="control-group" id="r2Group" style="display:none">
+        <label>Resistance R2 <span class="val" id="r2Val">50 Ω</span></label>
+        <input type="range" id="r2" min="1" max="100" step="1" value="50">
+      </div>
+
+      <div class="actions">
+        <button id="reset">Reset</button>
+        <button id="save">Save</button>
+      </div>
+
+      <div class="note" id="theory">
+        I = V / R. For series, total R is the sum. For parallel, total R is the reciprocal sum.
+      </div>
+
+      <div class="saved">
+        <strong>Saved</strong>
+        <ul id="savedList"></ul>
+      </div>
+    </aside>
+  </main>
+
+  <footer>Lantern Bench · local only · no accounts</footer>
+
+  <script>
+    const state = {
+      mode: 'single',
+      v: 6,
+      r1: 100,
+      r2: 50
+    };
+
+    const el = {
+      circuit: document.getElementById('circuit'),
+      wires: document.getElementById('wires'),
+      components: document.getElementById('components'),
+      meters: document.getElementById('meters'),
+      vLabel: document.getElementById('vLabel'),
+      vOut: document.getElementById('vOut'),
+      iOut: document.getElementById('iOut'),
+      pOut: document.getElementById('pOut'),
+      vVal: document.getElementById('vVal'),
+      r1Val: document.getElementById('r1Val'),
+      r2Val: document.getElementById('r2Val'),
+      voltage: document.getElementById('voltage'),
+      r1: document.getElementById('r1'),
+      r2: document.getElementById('r2'),
+      r2Group: document.getElementById('r2Group'),
+      theory: document.getElementById('theory'),
+      savedList: document.getElementById('savedList')
+    };
+
+    function totalR() {
+      if (state.mode === 'single') return state.r1;
+      if (state.mode === 'series') return state.r1 + state.r2;
+      // parallel
+      return 1 / (1 / state.r1 + 1 / state.r2);
+    }
+
+    function compute() {
+      const R = totalR();
+      const I = state.v / R;
+      const P = state.v * I;
+      return { R, I, P };
+    }
+
+    function draw() {
+      el.wires.innerHTML = '';
+      el.components.innerHTML = '';
+      el.meters.innerHTML = '';
+
+      const { R, I, P } = compute();
+      const brightness = Math.min(1, I * 8); // rough visual
+
+      // Battery already drawn
+      el.vLabel.textContent = state.v.toFixed(1) + ' V';
+
+      // Common wire path
+      // From battery + (right side) around the loop
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', '#c0b8a8');
+      path.setAttribute('stroke-width', '3');
+      path.setAttribute('stroke-linejoin', 'round');
+
+      if (state.mode === 'single') {
+        path.setAttribute('d', 'M 90 140 H 160 V 80 H 320 V 200 H 160 V 140');
+        el.wires.appendChild(path);
+
+        // Resistor
+        const res = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        res.setAttribute('x', 200);
+        res.setAttribute('y', 68);
+        res.setAttribute('width', 80);
+        res.setAttribute('height', 24);
+        res.setAttribute('rx', '4');
+        res.setAttribute('fill', '#6b5344');
+        res.setAttribute('stroke', '#a89880');
+        el.components.appendChild(res);
+        const rt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        rt.setAttribute('x', 240);
+        rt.setAttribute('y', 85);
+        rt.setAttribute('text-anchor', 'middle');
+        rt.setAttribute('fill', '#f0e6d8');
+        rt.setAttribute('font-size', '12');
+        rt.textContent = state.r1 + ' Ω';
+        el.components.appendChild(rt);
+
+        // Lamp
+        const lamp = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        lamp.setAttribute('cx', 320);
+        lamp.setAttribute('cy', 140);
+        lamp.setAttribute('r', 18);
+        lamp.setAttribute('fill', brightness > 0.05 ? `rgba(255,224,138,${brightness})` : '#3a342e');
+        lamp.setAttribute('stroke', '#a89880');
+        lamp.setAttribute('stroke-width', '2');
+        el.components.appendChild(lamp);
+      } else if (state.mode === 'series') {
+        path.setAttribute('d', 'M 90 140 H 140 V 70 H 380 V 210 H 140 V 140');
+        el.wires.appendChild(path);
+
+        // R1
+        const r1 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r1.setAttribute('x', 180); r1.setAttribute('y', 58); r1.setAttribute('width', 60); r1.setAttribute('height', 24);
+        r1.setAttribute('rx', '4'); r1.setAttribute('fill', '#6b5344'); r1.setAttribute('stroke', '#a89880');
+        el.components.appendChild(r1);
+        const t1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t1.setAttribute('x', 210); t1.setAttribute('y', 75); t1.setAttribute('text-anchor', 'middle');
+        t1.setAttribute('fill', '#f0e6d8'); t1.setAttribute('font-size', '11');
+        t1.textContent = state.r1 + 'Ω';
+        el.components.appendChild(t1);
+
+        // R2
+        const r2 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r2.setAttribute('x', 280); r2.setAttribute('y', 58); r2.setAttribute('width', 60); r2.setAttribute('height', 24);
+        r2.setAttribute('rx', '4'); r2.setAttribute('fill', '#6b5344'); r2.setAttribute('stroke', '#a89880');
+        el.components.appendChild(r2);
+        const t2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t2.setAttribute('x', 310); t2.setAttribute('y', 75); t2.setAttribute('text-anchor', 'middle');
+        t2.setAttribute('fill', '#f0e6d8'); t2.setAttribute('font-size', '11');
+        t2.textContent = state.r2 + 'Ω';
+        el.components.appendChild(t2);
+
+        // Lamp
+        const lamp = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        lamp.setAttribute('cx', 360); lamp.setAttribute('cy', 140); lamp.setAttribute('r', 18);
+        lamp.setAttribute('fill', brightness > 0.05 ? `rgba(255,224,138,${brightness})` : '#3a342e');
+        lamp.setAttribute('stroke', '#a89880'); lamp.setAttribute('stroke-width', '2');
+        el.components.appendChild(lamp);
+      } else {
+        // parallel
+        path.setAttribute('d', 'M 90 140 H 150 V 60 H 340 V 220 H 150 V 140');
+        el.wires.appendChild(path);
+        // branch wires
+        const branch = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        branch.setAttribute('d', 'M 180 60 V 140 H 300 V 60');
+        branch.setAttribute('fill', 'none');
+        branch.setAttribute('stroke', '#c0b8a8');
+        branch.setAttribute('stroke-width', '3');
+        el.wires.appendChild(branch);
+
+        // R1 top
+        const r1 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r1.setAttribute('x', 200); r1.setAttribute('y', 48); r1.setAttribute('width', 70); r1.setAttribute('height', 22);
+        r1.setAttribute('rx', '4'); r1.setAttribute('fill', '#6b5344'); r1.setAttribute('stroke', '#a89880');
+        el.components.appendChild(r1);
+        const t1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t1.setAttribute('x', 235); t1.setAttribute('y', 64); t1.setAttribute('text-anchor', 'middle');
+        t1.setAttribute('fill', '#f0e6d8'); t1.setAttribute('font-size', '11');
+        t1.textContent = state.r1 + 'Ω';
+        el.components.appendChild(t1);
+
+        // R2 bottom
+        const r2 = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r2.setAttribute('x', 200); r2.setAttribute('y', 128); r2.setAttribute('width', 70); r2.setAttribute('height', 22);
+        r2.setAttribute('rx', '4'); r2.setAttribute('fill', '#6b5344'); r2.setAttribute('stroke', '#a89880');
+        el.components.appendChild(r2);
+        const t2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t2.setAttribute('x', 235); t2.setAttribute('y', 144); t2.setAttribute('text-anchor', 'middle');
+        t2.setAttribute('fill', '#f0e6d8'); t2.setAttribute('font-size', '11');
+        t2.textContent = state.r2 + 'Ω';
+        el.components.appendChild(t2);
+
+        // Lamp
+        const lamp = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        lamp.setAttribute('cx', 340); lamp.setAttribute('cy', 140); lamp.setAttribute('r', 18);
+        lamp.setAttribute('fill', brightness > 0.05 ? `rgba(255,224,138,${brightness})` : '#3a342e');
+        lamp.setAttribute('stroke', '#a89880'); lamp.setAttribute('stroke-width', '2');
+        el.components.appendChild(lamp);
+      }
+
+      // Ammeter-like needle indicator near battery
+      const meter = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      meter.innerHTML = `
+        <circle cx="120" cy="200" r="22" fill="#1e1a16" stroke="#6b5344" stroke-width="2"/>
+        <line x1="120" y1="200" x2="${120 + 16 * Math.cos(-Math.PI/2 + I * 1.5)}" y2="${200 + 16 * Math.sin(-Math.PI/2 + I * 1.5)}" stroke="#e8a54b" stroke-width="2"/>
+        <text x="120" y="232" text-anchor="middle" fill="#a89880" font-size="10">A</text>
+      `;
+      el.meters.appendChild(meter);
+
+      // Update numbers
+      el.vOut.textContent = state.v.toFixed(1);
+      el.iOut.textContent = I.toFixed(3);
+      el.pOut.textContent = P.toFixed(2);
+      el.vVal.textContent = state.v.toFixed(1) + ' V';
+      el.r1Val.textContent = state.r1 + ' Ω';
+      el.r2Val.textContent = state.r2 + ' Ω';
+
+      let theory = 'I = V / R. ';
+      if (state.mode === 'series') theory += 'Total R = R1 + R2.';
+      else if (state.mode === 'parallel') theory += '1/R_total = 1/R1 + 1/R2.';
+      else theory += 'Single resistor.';
+      el.theory.textContent = theory + ' Current matches the calculated value.';
+    }
+
+    function update() {
+      state.v = parseFloat(el.voltage.value);
+      state.r1 = parseInt(el.r1.value, 10);
+      state.r2 = parseInt(el.r2.value, 10);
+      draw();
+    }
+
+    // Mode buttons
+    document.getElementById('modes').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      document.querySelectorAll('#modes button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.mode = btn.dataset.mode;
+      el.r2Group.style.display = state.mode === 'single' ? 'none' : 'block';
+      draw();
+    });
+
+    el.voltage.addEventListener('input', update);
+    el.r1.addEventListener('input', update);
+    el.r2.addEventListener('input', update);
+
+    document.getElementById('reset').addEventListener('click', () => {
+      state.v = 6; state.r1 = 100; state.r2 = 50; state.mode = 'single';
+      el.voltage.value = 6; el.r1.value = 100; el.r2.value = 50;
+      document.querySelectorAll('#modes button').forEach(b => b.classList.remove('active'));
+      document.querySelector('[data-mode="single"]').classList.add('active');
+      el.r2Group.style.display = 'none';
+      draw();
+    });
+
+    // localStorage saves
+    function loadSaved() {
+      const raw = localStorage.getItem('lantern-ohm-saves');
+      const saves = raw ? JSON.parse(raw) : [];
+      el.savedList.innerHTML = '';
+      saves.forEach((s, i) => {
+        const li = document.createElement('li');
+        li.innerHTML = `<span>${s.mode} · ${s.v}V · ${s.r1}Ω${s.mode !== 'single' ? ' / ' + s.r2 + 'Ω' : ''}</span> <button data-i="${i}">load</button>`;
+        el.savedList.appendChild(li);
+      });
+    }
+
+    document.getElementById('save').addEventListener('click', () => {
+      const raw = localStorage.getItem('lantern-ohm-saves');
+      const saves = raw ? JSON.parse(raw) : [];
+      saves.unshift({ mode: state.mode, v: state.v, r1: state.r1, r2: state.r2, t: Date.now() });
+      if (saves.length > 8) saves.pop();
+      localStorage.setItem('lantern-ohm-saves', JSON.stringify(saves));
+      loadSaved();
+    });
+
+    el.savedList.addEventListener('click', (e) => {
+      if (e.target.tagName !== 'BUTTON') return;
+      const i = parseInt(e.target.dataset.i, 10);
+      const raw = localStorage.getItem('lantern-ohm-saves');
+      const saves = raw ? JSON.parse(raw) : [];
+      const s = saves[i];
+      if (!s) return;
+      state.mode = s.mode; state.v = s.v; state.r1 = s.r1; state.r2 = s.r2;
+      el.voltage.value = s.v; el.r1.value = s.r1; el.r2.value = s.r2;
+      document.querySelectorAll('#modes button').forEach(b => b.classList.remove('active'));
+      document.querySelector(`[data-mode="${s.mode}"]`).classList.add('active');
+      el.r2Group.style.display = s.mode === 'single' ? 'none' : 'block';
+      draw();
+    });
+
+    // init
+    loadSaved();
+    draw();
+  </script>
+</body>
+</html>
